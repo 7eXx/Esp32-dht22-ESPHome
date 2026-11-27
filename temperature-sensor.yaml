@@ -1,0 +1,111 @@
+esphome:
+  name: esp32-temperature
+  friendly_name: ESP32 Temperature Monitor
+
+esp32:
+  board: esp32dev
+  framework:
+    type: arduino
+
+logger:
+
+api:
+
+ota:
+  - platform: esphome
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+
+  ap:
+    ssid: "ESP32-Temperature"
+    password: "12345678"
+
+captive_portal:
+
+# I2C bus
+i2c:
+  sda: GPIO21
+  scl: GPIO22
+  scan: true
+
+# MQTT
+mqtt:
+  broker: mosquitto.raspi-home
+  port: 1883
+  discovery: false
+
+# DHT22
+sensor:
+  - platform: dht
+    pin: GPIO4
+    model: DHT22
+    temperature:
+      name: "Temperature"
+      id: temperature
+      accuracy_decimals: 1
+    humidity:
+      name: "Humidity"
+      id: humidity
+      accuracy_decimals: 1
+    update_interval: 5s
+
+# MQTT JSON publishing
+interval:
+  - interval: 3000ms
+    then:
+      - if:
+          condition:
+            lambda: |-
+              return id(temperature).has_state() &&
+                     id(humidity).has_state();
+          then:
+            - mqtt.publish:
+                topic: esp32/sensors
+                payload: !lambda |-
+                  char payload[160];
+
+                  snprintf(payload, sizeof(payload),
+                    "{\"temperature\":{\"value\":%.1f,\"unit\":\"°C\"},"
+                    "\"humidity\":{\"value\":%.1f,\"unit\":\"%%\"}}",
+                    id(temperature).state,
+                    id(humidity).state);
+
+                  return std::string(payload);
+
+# OLED display SSD1306
+display:
+  - platform: ssd1306_i2c
+    model: "SSD1306 128x64"
+    address: 0x3C
+    update_interval: 2s
+    lambda: |-
+      it.clear();
+
+      it.printf(0, 0, id(font_title), "Temperature");
+
+      if (id(temperature).has_state()) {
+        it.printf(0, 22, id(font_large), "%.1f °C", id(temperature).state);
+      } else {
+        it.printf(0, 22, id(font_large), "--.- °C");
+      }
+
+      if (id(humidity).has_state()) {
+        it.printf(0, 46, id(font_small), "Humidity: %.1f%%", id(humidity).state);
+      } else {
+        it.printf(0, 46, id(font_small), "Humidity: --.-%%");
+      }
+
+font:
+  - file: "gfonts://Roboto"
+    id: font_title
+    size: 12
+
+  - file: "gfonts://Roboto"
+    id: font_large
+    size: 22
+
+  - file: "gfonts://Roboto"
+    id: font_small
+    size: 10
